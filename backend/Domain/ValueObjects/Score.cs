@@ -1,4 +1,5 @@
 using System.Globalization;
+using backend.Domain.Common;
 
 namespace backend.Domain.ValueObjects;
 
@@ -22,7 +23,7 @@ public class Score
     {
         if (!TryCreate(value, out var score, out var error))
         {
-            throw new ArgumentOutOfRangeException(nameof(value), error);
+            throw new DomainValidationException(error!);
         }
         return score!;
     }

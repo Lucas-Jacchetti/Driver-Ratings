@@ -2,7 +2,10 @@ using backend.Data;
 using backend.Domain.Entities;
 using backend.Domain.Interfaces;
 using backend.Domain.Roles;
+using System.Net;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -39,6 +42,8 @@ public sealed class IntegrationTestFactory : WebApplicationFactory<Program>, IAs
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.ConfigureServices(services =>
+            services.AddSingleton<IStartupFilter, FakeRemoteIpStartupFilter>());
         builder.UseSetting("Jwt:Secret", JwtSecret);
         builder.UseSetting("ConnectionStrings:DefaultConnection", _postgres.GetConnectionString());
 
@@ -98,4 +103,21 @@ public sealed class IntegrationTestFactory : WebApplicationFactory<Program>, IAs
 [CollectionDefinition("Integration", DisableParallelization = true)]
 public sealed class IntegrationCollection : ICollectionFixture<IntegrationTestFactory>
 {
+}
+
+/// <summary>
+/// O TestServer não tem IP de conexão. O Kestrel sempre tem, então simulamos um
+/// cliente que conecta direto (sem ser proxy conhecido), como na produção.
+/// </summary>
+internal sealed class FakeRemoteIpStartupFilter : IStartupFilter
+{
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+    {
+        app.Use((context, nextMiddleware) =>
+        {
+            context.Connection.RemoteIpAddress ??= IPAddress.Parse("198.51.100.10");
+            return nextMiddleware(context);
+        });
+        next(app);
+    };
 }

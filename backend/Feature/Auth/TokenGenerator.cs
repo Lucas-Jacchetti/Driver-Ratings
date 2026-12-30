@@ -9,18 +9,32 @@ namespace backend.Feature.Auth;
 
 public class TokenGenerator : IJwtTokenGenerator
 {
-    private readonly IConfiguration _configuration;
+    public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
-    public TokenGenerator(IConfiguration configuration)
+    private readonly IConfiguration _configuration;
+    private readonly IHostEnvironment _environment;
+
+    public TokenGenerator(IConfiguration configuration, IHostEnvironment environment)
     {
         _configuration = configuration;
+        _environment = environment;
     }
+
+    public static string ResolveIssuer(IConfiguration configuration) =>
+        configuration["Jwt:Issuer"] ?? "driver-ratings-api";
+
+    // O nome do ambiente entra na audience: um token emitido em Development
+    // não é aceito em Production, mesmo que o segredo seja o mesmo por engano.
+    public static string ResolveAudience(IConfiguration configuration, IHostEnvironment environment) =>
+        $"{configuration["Jwt:Audience"] ?? "driver-ratings-web"}:{environment.EnvironmentName}";
 
     public string GenerateToken(User user)
     {
         var jwtSecret = _configuration["Jwt:Secret"]
             ?? throw new InvalidOperationException("Jwt:Secret não configurado.");
 
+        // O papel vai no token só como informação. A autorização usa o papel
+        // lido do banco a cada requisição (ver OnTokenValidated no Program.cs).
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
@@ -33,8 +47,10 @@ public class TokenGenerator : IJwtTokenGenerator
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var token = new JwtSecurityToken(
+            issuer: ResolveIssuer(_configuration),
+            audience: ResolveAudience(_configuration, _environment),
             claims: claims,
-            expires: DateTime.UtcNow.AddDays(7),
+            expires: DateTime.UtcNow.Add(Lifetime),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);

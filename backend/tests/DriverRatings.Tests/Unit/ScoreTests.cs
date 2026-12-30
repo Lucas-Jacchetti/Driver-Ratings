@@ -36,7 +36,7 @@ public class ScoreTests
     [Fact]
     public void Create_InvalidValue_Throws()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => Score.Create(10.01m));
+        Assert.Throws<backend.Domain.Common.DomainValidationException>(() => Score.Create(10.01m));
     }
 
     [Theory]

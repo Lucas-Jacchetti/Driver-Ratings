@@ -31,8 +31,12 @@ public class GlobalExceptionHandler : IExceptionHandler
 
     private static (int StatusCode, string Message) MapException(Exception exception) => exception switch
     {
-        ArgumentOutOfRangeException or ArgumentException =>
+        backend.Domain.Common.DomainValidationException =>
             (StatusCodes.Status400BadRequest, exception.Message),
+
+        // Mensagens de ArgumentException vêm do framework e podem expor detalhes internos.
+        ArgumentException =>
+            (StatusCodes.Status400BadRequest, "Invalid request."),
 
         DbUpdateException dbEx when IsForeignKeyViolation(dbEx) =>
             (StatusCodes.Status409Conflict,

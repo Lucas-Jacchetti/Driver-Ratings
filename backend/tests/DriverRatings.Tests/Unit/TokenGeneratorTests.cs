@@ -3,11 +3,15 @@ using System.Security.Claims;
 using backend.Domain.Entities;
 using backend.Domain.Roles;
 using backend.Feature.Auth;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 
 namespace DriverRatings.Tests.Unit;
 
 public class TokenGeneratorTests
 {
+    private static readonly IHostEnvironment TestEnvironment = new HostingEnvironment { EnvironmentName = "Testing" };
+
     [Fact]
     public void GenerateToken_ContainsIdentityAndRoleClaims()
     {
@@ -27,7 +31,7 @@ public class TokenGeneratorTests
             UserRoles = UserRoles.Admin
         };
 
-        var token = new TokenGenerator(configuration).GenerateToken(user);
+        var token = new TokenGenerator(configuration, TestEnvironment).GenerateToken(user);
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
 
         Assert.Equal(user.Id.ToString(), jwt.Claims.Single(c => c.Type == ClaimTypes.NameIdentifier).Value);
@@ -35,6 +39,8 @@ public class TokenGeneratorTests
         Assert.Equal(user.Name, jwt.Claims.Single(c => c.Type == ClaimTypes.Name).Value);
         Assert.Equal(UserRoles.Admin.ToString(), jwt.Claims.Single(c => c.Type == ClaimTypes.Role).Value);
         Assert.True(jwt.ValidTo > DateTime.UtcNow);
+        Assert.Equal("driver-ratings-api", jwt.Issuer);
+        Assert.Equal("driver-ratings-web:Testing", jwt.Audiences.Single());
     }
 
     [Fact]
@@ -47,6 +53,6 @@ public class TokenGeneratorTests
         };
 
         Assert.Throws<InvalidOperationException>(() =>
-            new TokenGenerator(configuration).GenerateToken(user));
+            new TokenGenerator(configuration, TestEnvironment).GenerateToken(user));
     }
 }

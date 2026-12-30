@@ -1,0 +1,6 @@
+{
+  "app": "npx tsx app.ts",
+  "context": {
+    "githubRepository": "Lucas-Jacchetti/driver-ratings"
+  }
+}

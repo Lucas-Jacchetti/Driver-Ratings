@@ -50,9 +50,11 @@ public class AuthController : ControllerBase
 
     private void SetAuthCookies(string token)
     {
-        var expires = DateTimeOffset.UtcNow.AddDays(7);
+        var expires = DateTimeOffset.UtcNow.Add(TokenGenerator.Lifetime);
         var isSecure = !_environment.IsDevelopment();
-        var sameSite = isSecure ? SameSiteMode.None : SameSiteMode.Lax;
+        // Front e API ficam na mesma origem (CloudFront), então Lax basta e o
+        // navegador já barra POST vindo de outro site, além do token de CSRF.
+        var sameSite = SameSiteMode.Lax;
 
         Response.Cookies.Append("access_token", token, new CookieOptions
         {

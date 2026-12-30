@@ -1,34 +1,39 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
-using System.Text.Json;
 using backend.Domain.Common;
 using backend.Domain.Entities;
 using backend.Domain.Interfaces;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 
 namespace backend.Feature.Auth;
 
 public class AuthService : IAuthService
 {
+    private const string GoogleKeysCacheKey = "google-signing-keys";
+    private static readonly TimeSpan GoogleKeysCacheDuration = TimeSpan.FromHours(1);
+
     private readonly IUserService _userService;
     private readonly IConfiguration _configuration;
     private readonly IJwtTokenGenerator _tokenGenerator;
     private readonly ILogger<AuthService> _logger;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IMemoryCache _cache;
 
     public AuthService(
         IUserService userService,
         IConfiguration configuration,
         IJwtTokenGenerator tokenGenerator,
         ILogger<AuthService> logger,
-        IHttpClientFactory httpClientFactory)
+        IHttpClientFactory httpClientFactory,
+        IMemoryCache cache)
     {
         _userService = userService;
         _configuration = configuration;
         _tokenGenerator = tokenGenerator;
         _logger = logger;
         _httpClientFactory = httpClientFactory;
+        _cache = cache;
     }
 
     public async Task<Result<AuthResult>> LoginWithGoogleAsync(string idToken)
@@ -37,34 +42,28 @@ public class AuthService : IAuthService
         {
             var clientId = _configuration["Google:ClientId"]
                 ?? throw new InvalidOperationException("Google:ClientId não configurado.");
-            var httpClient = _httpClientFactory.CreateClient("google-certificates");
-            var certificatesJson = await httpClient.GetStringAsync(
-                "https://www.googleapis.com/oauth2/v3/certs");
-            var signingKeys = new JsonWebKeySet(certificatesJson).GetSigningKeys();
 
-            var tokenHandler = new JwtSecurityTokenHandler();
-            var unvalidatedToken = tokenHandler.ReadJwtToken(idToken);
-            _logger.LogInformation(
-                "Google token claims received. Issuer: {Issuer}, Audience: {Audience}, KeyId: {KeyId}",
-                unvalidatedToken.Issuer,
-                string.Join(",", unvalidatedToken.Audiences),
-                unvalidatedToken.Header.Kid);
-
-            var principal = tokenHandler.ValidateToken(idToken, new TokenValidationParameters
+            ClaimsPrincipal principal;
+            try
             {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKeys = signingKeys,
-                ValidateIssuer = true,
-                ValidIssuers = ["https://accounts.google.com", "accounts.google.com"],
-                ValidateAudience = true,
-                ValidAudience = clientId,
-                ValidateLifetime = true,
-                ClockSkew = TimeSpan.FromMinutes(2)
-            }, out _);
+                principal = ValidateGoogleToken(idToken, clientId, await GetGoogleSigningKeysAsync(forceRefresh: false));
+            }
+            catch (SecurityTokenSignatureKeyNotFoundException)
+            {
+                // O Google trocou as chaves depois do último cache: busca de novo uma vez.
+                principal = ValidateGoogleToken(idToken, clientId, await GetGoogleSigningKeysAsync(forceRefresh: true));
+            }
 
             var subject = principal.FindFirst("sub")?.Value
                 ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
                 ?? throw new SecurityTokenException("Google token sem subject.");
+
+            var emailVerified = principal.FindFirst("email_verified")?.Value;
+            if (!string.Equals(emailVerified, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<AuthResult>.Failure("Google account email is not verified.");
+            }
+
             var payload = new GooglePayload(
                 subject,
                 principal.FindFirst("name")?.Value
@@ -83,7 +82,7 @@ public class AuthService : IAuthService
         }
         catch (SecurityTokenException ex)
         {
-            _logger.LogWarning(ex, "Invalid Google ID token.");
+            _logger.LogWarning("Invalid Google ID token. Type: {ExType}", ex.GetType().Name);
             return Result<AuthResult>.Failure("Invalid Google token.");
         }
         catch (Exception ex)
@@ -91,6 +90,37 @@ public class AuthService : IAuthService
             _logger.LogWarning(ex, "Fail to validade Google ID token. Type: {ExType}", ex.GetType().Name);
             return Result<AuthResult>.Failure("Invalid Google token.");
         }
+    }
+
+    private static ClaimsPrincipal ValidateGoogleToken(string idToken, string clientId, IEnumerable<SecurityKey> signingKeys)
+    {
+        return new JwtSecurityTokenHandler().ValidateToken(idToken, new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKeys = signingKeys,
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            ValidateIssuer = true,
+            ValidIssuers = ["https://accounts.google.com", "accounts.google.com"],
+            ValidateAudience = true,
+            ValidAudience = clientId,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(2)
+        }, out _);
+    }
+
+    private async Task<IList<SecurityKey>> GetGoogleSigningKeysAsync(bool forceRefresh)
+    {
+        if (!forceRefresh && _cache.TryGetValue(GoogleKeysCacheKey, out IList<SecurityKey>? cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var httpClient = _httpClientFactory.CreateClient("google-certificates");
+        var certificatesJson = await httpClient.GetStringAsync("https://www.googleapis.com/oauth2/v3/certs");
+        var keys = new JsonWebKeySet(certificatesJson).GetSigningKeys();
+
+        _cache.Set(GoogleKeysCacheKey, keys, GoogleKeysCacheDuration);
+        return keys;
     }
 
     private async Task<Result<AuthResult>> CreateAuthResultAsync(GooglePayload payload)

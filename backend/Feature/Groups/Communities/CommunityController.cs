@@ -13,6 +13,11 @@ public class CommunityController : ControllerBase
 {
     private readonly ICommunityService _service;
 
+    private const int MaxPageSize = 100;
+
+    private static (int Page, int PageSize) ClampPaging(int page, int pageSize) =>
+        (Math.Max(page, 1), Math.Clamp(pageSize, 1, MaxPageSize));
+
     public CommunityController(ICommunityService service)
     {
         _service = service;
@@ -21,6 +26,7 @@ public class CommunityController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
+        (page, pageSize) = ClampPaging(page, pageSize);
         var result = await _service.GetAllAsync(page, pageSize);
 
         return Ok(new
@@ -38,6 +44,7 @@ public class CommunityController : ControllerBase
     public async Task<IActionResult> GetMy([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        (page, pageSize) = ClampPaging(page, pageSize);
         var result = await _service.GetMy(page, pageSize, userId);
 
         return Ok(new
