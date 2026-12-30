@@ -16,7 +16,7 @@
   <EmbeddedResource Remove="tests\**" />
   <PackageReference Include="Amazon.Extensions.Configuration.SystemsManager" Version="7.2.0" />
   <PackageReference Include="Amazon.Lambda.AspNetCoreServer.Hosting" Version="2.2.1" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <!-- Vem junto com o IdentityModel numa versão vulnerável (GHSA-jhxf-6qff-p2jg); aqui sobe para a corrigida. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.10" />
